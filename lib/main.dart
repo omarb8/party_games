@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -157,10 +160,27 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
     }
   }
 
+  Future<void> _leaveRoom() async {
+    await ref.read(sessionProvider).leave();
+    if (!mounted) return;
+    setState(() {
+      _roomCode = null;
+      _isHost = false;
+      _status = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leading: _roomCode == null
+            ? null
+            : IconButton(
+                onPressed: _leaveRoom,
+                tooltip: 'العودة',
+                icon: const Icon(Icons.arrow_back),
+              ),
         title: const Text('ألعاب الجلسة'),
         actions: [
           IconButton(
@@ -244,12 +264,13 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
   }
 
   Widget _buildRoom(BuildContext context) {
+    final players = ref.watch(rosterProvider).value ?? const [];
     return Column(
       children: [
         Icon(Icons.meeting_room_outlined,
             size: 72, color: Theme.of(context).colorScheme.primary),
         const SizedBox(height: 16),
-        Text(_isHost ? 'تم إنشاء اللعبة' : 'تم طلب الانضمام',
+        Text(_isHost ? 'تم إنشاء اللعبة' : 'تم الانضمام إلى اللعبة',
             style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
         const Text('شارك هذا الرمز مع اللاعبين الآخرين:'),
@@ -262,10 +283,138 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
               ?.copyWith(fontWeight: FontWeight.bold, letterSpacing: 8),
         ),
         const SizedBox(height: 20),
-        const CircularProgressIndicator(),
-        const SizedBox(height: 16),
-        const Text('بانتظار اللاعبين…', textAlign: TextAlign.center),
+        Text('اللاعبون: ${players.length}/8'),
+        const SizedBox(height: 8),
+        ...players.map((player) => ListTile(
+              leading: const Icon(Icons.person),
+              title: Text(player.name),
+              dense: true,
+            )),
+        const SizedBox(height: 12),
+        if (_isHost)
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const BotGamePage()),
+              ),
+              icon: const Icon(Icons.smart_toy_outlined),
+              label: const Text('اللعب مع البوتات'),
+            ),
+          )
+        else
+          const Text('بانتظار أن يبدأ المضيف اللعبة…',
+              textAlign: TextAlign.center),
+        const SizedBox(height: 12),
+        TextButton.icon(
+          onPressed: _leaveRoom,
+          icon: const Icon(Icons.exit_to_app),
+          label: const Text('مغادرة الجلسة'),
+        ),
       ],
+    );
+  }
+}
+
+class BotGamePage extends StatefulWidget {
+  const BotGamePage({super.key});
+
+  @override
+  State<BotGamePage> createState() => _BotGamePageState();
+}
+
+class _BotGamePageState extends State<BotGamePage> {
+  Timer? _timer;
+  int _seconds = 10;
+  int _score = 0;
+  int? _botScore;
+  bool _started = false;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _start() {
+    _timer?.cancel();
+    setState(() {
+      _seconds = 10;
+      _score = 0;
+      _botScore = null;
+      _started = true;
+    });
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_seconds <= 1) {
+        _finish();
+      } else {
+        setState(() => _seconds--);
+      }
+    });
+  }
+
+  void _finish() {
+    _timer?.cancel();
+    setState(() {
+      _seconds = 0;
+      _botScore = 8 + Random().nextInt(15);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final finished = _botScore != null;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('تحدي السرعة'),
+        leading: IconButton(
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.arrow_back),
+        ),
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.smart_toy, size: 72),
+              const SizedBox(height: 16),
+              Text('اضغط أكبر عدد من المرات خلال 10 ثوانٍ',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 20),
+              Text('الوقت: $_seconds',
+                  style: Theme.of(context).textTheme.headlineSmall),
+              Text('نقاطك: $_score',
+                  style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: !_started || finished
+                    ? null
+                    : () => setState(() => _score++),
+                child: const Padding(
+                  padding: EdgeInsets.all(22),
+                  child: Text('اضغط هنا'),
+                ),
+              ),
+              const SizedBox(height: 20),
+              if (!_started || finished)
+                FilledButton.icon(
+                  onPressed: _start,
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text(finished ? 'جولة جديدة' : 'ابدأ اللعب'),
+                ),
+              if (finished) ...[
+                const SizedBox(height: 16),
+                Text('نقاط البوت: $_botScore'),
+                Text(_score >= _botScore! ? 'فزت!' : 'البوت فاز هذه المرة!',
+                    style: Theme.of(context).textTheme.titleLarge),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
