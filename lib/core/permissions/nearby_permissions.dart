@@ -1,3 +1,5 @@
+import 'package:permission_handler/permission_handler.dart';
+
 /// Textes affichés avant les autorisations système Android Nearby.
 class PermissionTexts {
   static const title = 'نحتاج بعض الأذونات';
@@ -11,11 +13,30 @@ class PermissionTexts {
       'الرجاء تشغيل خدمة الموقع (GPS) ثم المحاولة مرة أخرى.';
 }
 
-/// nearby_connections 4.3.0 déclenche les autorisations natives au démarrage
-/// de la publicité/découverte. Cette classe centralise seulement l’explication
-/// affichée à l’utilisateur avant l’appel natif.
 class NearbyPermissions {
-  static Future<bool> request() async => true;
+  static List<Permission> get _required {
+    if (const bool.fromEnvironment('dart.library.io')) {
+      return [
+        Permission.bluetoothAdvertise,
+        Permission.bluetoothConnect,
+        Permission.bluetoothScan,
+        Permission.nearbyWifiDevices,
+        Permission.locationWhenInUse,
+      ];
+    }
+    return const [];
+  }
 
-  static Future<bool> granted() async => false;
+  static Future<bool> request() async {
+    final statuses = await _required.request();
+    return statuses.values
+        .every((status) => status.isGranted || status.isLimited);
+  }
+
+  static Future<bool> granted() async {
+    if (_required.isEmpty) return false;
+    final statuses =
+        await Future.wait(_required.map((permission) => permission.status));
+    return statuses.every((status) => status.isGranted || status.isLimited);
+  }
 }
