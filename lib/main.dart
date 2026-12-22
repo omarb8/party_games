@@ -22,6 +22,18 @@ class PartyGamesApp extends StatefulWidget {
 class _PartyGamesAppState extends State<PartyGamesApp> {
   ThemeMode _themeMode = ThemeMode.system;
 
+  // Chaque téléphone doit avoir un id UNIQUE, sinon l'hôte écrase son propre
+  // joueur avec celui du client et la salle reste à 1 joueur.
+  late final Player _me = () {
+    final r = Random.secure();
+    String hex() => r.nextInt(1 << 30).toRadixString(16);
+    return Player(
+      id: '${hex()}${hex()}',
+      name: 'لاعب ${100 + r.nextInt(900)}',
+      colorValue: 0xff6750a4,
+    );
+  }();
+
   void _toggleTheme() {
     setState(() {
       _themeMode =
@@ -33,10 +45,7 @@ class _PartyGamesAppState extends State<PartyGamesApp> {
   Widget build(BuildContext context) {
     return ProviderScope(
       overrides: [
-        localPlayerProvider.overrideWithValue(
-          const Player(
-              id: 'local-player', name: 'لاعب', colorValue: 0xff6750a4),
-        ),
+        localPlayerProvider.overrideWithValue(_me),
       ],
       child: MaterialApp(
         title: 'ألعاب الجلسة',
@@ -90,7 +99,7 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
   }
 
   Future<bool> _ensureNearbyPermissions() async {
-    if (await NearbyPermissions.granted()) return true;
+    if (await NearbyPermissions.granted()) return _checkGps();
     if (!mounted) return false;
     final accepted = await showDialog<bool>(
       context: context,
@@ -110,7 +119,22 @@ class _LobbyPageState extends ConsumerState<LobbyPage> {
       ),
     );
     if (accepted != true) return false;
-    return NearbyPermissions.request();
+    final ok = await NearbyPermissions.request();
+    if (!ok) {
+      final missing = await NearbyPermissions.missing();
+      if (mounted) {
+        setState(() => _status =
+            'أذونات ناقصة: ${missing.join(', ')}. فعّلها من إعدادات التطبيق.');
+      }
+      return false;
+    }
+    return _checkGps();
+  }
+
+  Future<bool> _checkGps() async {
+    if (await NearbyPermissions.locationServiceEnabled()) return true;
+    if (mounted) setState(() => _status = PermissionTexts.locationServicesOff);
+    return false;
   }
 
   Future<void> _createRoom() async {
